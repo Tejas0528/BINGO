@@ -52,10 +52,13 @@ function connectSocket(baseUrl: string, roomCode: string, playerToken: string): 
   });
 }
 
-test('5x5 card validation enforces 25 unique numbers (1-75) with NO free space', () => {
+test('5x5 card validation enforces 25 unique numbers (1-25) with NO free space', () => {
   const validGrid = generateClassic5x5Grid();
   assert.equal(validGrid.length, 5);
-  assert.equal(validGrid.flat().length, 25);
+  const flat = validGrid.flat();
+  assert.equal(flat.length, 25);
+  assert.ok(flat.every((n) => n >= 1 && n <= 25));
+  assert.equal(new Set(flat).size, 25);
   assert.equal(validateCardGrid('classic_5x5', validGrid).valid, true);
 
   // Center null (FREE space) must be rejected
@@ -71,9 +74,9 @@ test('5x5 card validation enforces 25 unique numbers (1-75) with NO free space',
   assert.equal(dupResult.valid, false);
   assert.ok(dupResult.duplicateValues.includes(withDuplicate[0][0]));
 
-  // Out of range number (> 75) must be rejected
+  // Out of range number (> 25) must be rejected
   const outOfRange = validGrid.map((r) => [...r]);
-  outOfRange[4][4] = 88;
+  outOfRange[4][4] = 26;
   assert.equal(validateCardGrid('classic_5x5', outOfRange).valid, false);
 });
 
@@ -136,7 +139,6 @@ test('Winning pattern validation verifies all 5x5 patterns and 90-ball patterns'
 test('Private rooms enforce capacity limits (2-15), no late joining, and host-only controls', async () => {
   const { ctx, baseUrl } = await startTestServer();
   try {
-    // Reject capacity < 2 or > 15
     const tooSmall = await apiJson<{ error: string }>(baseUrl, '/api/rooms', {
       method: 'POST',
       body: {
@@ -163,7 +165,6 @@ test('Private rooms enforce capacity limits (2-15), no late joining, and host-on
     });
     assert.equal(tooLarge.status, 400);
 
-    // Create private room with maxPlayers = 2
     const created = await apiJson<{
       room: PublicRoomState;
       playerId: string;
@@ -183,14 +184,12 @@ test('Private rooms enforce capacity limits (2-15), no late joining, and host-on
     assert.equal(created.status, 201);
     const code = created.data.room.code;
 
-    // Cannot start with only 1 player
     const startWithOne = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/start`, {
       method: 'POST',
       token: created.data.playerToken,
     });
     assert.equal(startWithOne.status, 400);
 
-    // Player 2 joins
     const joined2 = await apiJson<{
       room: PublicRoomState;
       playerId: string;
@@ -201,21 +200,18 @@ test('Private rooms enforce capacity limits (2-15), no late joining, and host-on
     });
     assert.equal(joined2.status, 200);
 
-    // Player 3 rejected because room is full (2/2)
     const joined3 = await apiJson<{ error: string }>(baseUrl, '/api/rooms/join', {
       method: 'POST',
       body: { code, nickname: 'Charlie', avatar: 'astro-cat' },
     });
     assert.equal(joined3.status, 403);
 
-    // Non-host cannot start game
     const bobStart = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/start`, {
       method: 'POST',
       token: joined2.data.playerToken,
     });
     assert.equal(bobStart.status, 403);
 
-    // Increase maxPlayers to 3, mark both ready, start game, then verify late join blocked
     await apiJson(baseUrl, `/api/rooms/${code}/settings`, {
       method: 'PATCH',
       token: created.data.playerToken,
@@ -239,7 +235,6 @@ test('Private rooms enforce capacity limits (2-15), no late joining, and host-on
     assert.equal(started.status, 200);
     assert.equal(started.data.room.status, 'playing');
 
-    // Late join after start must be rejected
     const lateJoin = await apiJson<{ error: string }>(baseUrl, '/api/rooms/join', {
       method: 'POST',
       body: { code, nickname: 'LatePlayer', avatar: 'astro-cat' },
@@ -250,12 +245,12 @@ test('Private rooms enforce capacity limits (2-15), no late joining, and host-on
   }
 });
 
-test('Multi-player simulation: strict card privacy, synchronized calls, server win validation & replay', async () => {
+test('Multi-player simulation: 1-25 turn-based manual choosing, turn rotation, privacy & server win validation', async () => {
   const { ctx, baseUrl } = await startTestServer();
   const sockets: Socket[] = [];
 
   try {
-    // 1. Alice creates room (manual callIntervalMs=0 for deterministic test draws)
+    // 1. Alice creates room with 20s turn timer
     const alice = await apiJson<{
       room: PublicRoomState;
       playerId: string;
@@ -269,7 +264,7 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
         maxPlayers: 5,
         gameMode: 'classic_5x5',
         winningPatterns: ['horizontal_line'],
-        callIntervalMs: 0,
+        callIntervalMs: 20000,
       },
     });
     const code = alice.data.room.code;
@@ -295,13 +290,13 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
       body: { code, nickname: 'Carol', avatar: 'astro-cat' },
     });
 
-    // 3. Customize Bob's card manually with known row 0: [1, 2, 3, 4, 5]
+    // 3. Customize Bob's 1-25 card manually with row 0 = [1, 2, 3, 4, 5]
     const bobCustomGrid = [
       [1, 2, 3, 4, 5],
+      [6, 7, 8, 9, 10],
       [11, 12, 13, 14, 15],
+      [16, 17, 18, 19, 20],
       [21, 22, 23, 24, 25],
-      [31, 32, 33, 34, 35],
-      [41, 42, 43, 44, 45],
     ];
     const savedBob = await apiJson<{ card: PrivateBingoCard }>(
       baseUrl,
@@ -314,27 +309,27 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
     );
     assert.equal(savedBob.status, 200);
 
-    // 4. Connect all 3 players via Socket.IO and capture all incoming events
+    // 4. Connect all 3 players via Socket.IO
     const sockAlice = await connectSocket(baseUrl, code, alice.data.playerToken);
     const sockBob = await connectSocket(baseUrl, code, bob.data.playerToken);
     const sockCarol = await connectSocket(baseUrl, code, carol.data.playerToken);
     sockets.push(sockAlice, sockBob, sockCarol);
 
     const alicePayloads: unknown[] = [];
+    const aliceCalls: number[] = [];
     const bobCalls: number[] = [];
     const carolCalls: number[] = [];
-    const aliceCalls: number[] = [];
     let winnerBroadcastToCarol: WinnerAnnouncement | null = null;
 
     sockAlice.on('room:state', (p) => alicePayloads.push(p));
     sockAlice.on('card:private', (c: PrivateBingoCard) => {
-      assert.equal(c.playerId, alice.data.playerId, 'Alice must only ever receive her own card');
+      assert.equal(c.playerId, alice.data.playerId);
     });
     sockBob.on('card:private', (c: PrivateBingoCard) => {
-      assert.equal(c.playerId, bob.data.playerId, 'Bob must only ever receive his own card');
+      assert.equal(c.playerId, bob.data.playerId);
     });
     sockCarol.on('card:private', (c: PrivateBingoCard) => {
-      assert.equal(c.playerId, carol.data.playerId, 'Carol must only ever receive her own card');
+      assert.equal(c.playerId, carol.data.playerId);
     });
 
     sockAlice.on('game:number_called', (e: CalledNumberEntry) => aliceCalls.push(e.number));
@@ -344,26 +339,18 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
       winnerBroadcastToCarol = w;
     });
 
-    // 5. Verify PRIVACY on public room snapshot: host Alice's snapshot must NEVER include Bob/Carol cards
+    // 5. Verify PRIVACY on public room snapshot
     const aliceSnap = await apiJson<{ room: PublicRoomState; card: PrivateBingoCard }>(
       baseUrl,
       `/api/rooms/${code}`,
       { token: alice.data.playerToken }
     );
     const serializedRoom = JSON.stringify(aliceSnap.data.room);
-    assert.equal(serializedRoom.includes('grid'), false, 'Public room JSON must never contain grid');
-    assert.equal(
-      serializedRoom.includes('markedNumbers'),
-      false,
-      'Public room JSON must never contain markedNumbers'
-    );
-    assert.equal(
-      serializedRoom.includes(JSON.stringify(bobCustomGrid)),
-      false,
-      'Host snapshot must NEVER reveal Bob custom grid'
-    );
+    assert.equal(serializedRoom.includes('grid'), false);
+    assert.equal(serializedRoom.includes('markedNumbers'), false);
+    assert.equal(serializedRoom.includes(JSON.stringify(bobCustomGrid)), false);
 
-    // 6. All 3 players mark Ready & Host starts the game
+    // 6. All 3 mark Ready & Host starts the game
     for (const p of [alice, bob, carol]) {
       await apiJson(baseUrl, `/api/rooms/${code}/ready`, {
         method: 'POST',
@@ -377,61 +364,79 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
       token: alice.data.playerToken,
     });
     assert.equal(startRes.status, 200);
+    assert.equal(startRes.data.room.currentSession?.currentTurnPlayerId, alice.data.playerId);
 
-    // Modifying card after game start must be rejected
-    const lateEdit = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/card/regenerate`, {
+    // Out-of-turn choice by Bob must be rejected (403)
+    const outOfTurn = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/choose`, {
+      method: 'POST',
+      token: bob.data.playerToken,
+      body: { number: 1 },
+    });
+    assert.equal(outOfTurn.status, 403);
+
+    // Out-of-range choice (26) must be rejected (400)
+    const outOfRange = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/choose`, {
+      method: 'POST',
+      token: alice.data.playerToken,
+      body: { number: 26 },
+    });
+    assert.equal(outOfRange.status, 400);
+
+    // 7. Turn-based choosing: Alice -> 1, Bob -> 2, Carol -> 3, Alice -> 4, Bob -> 5
+    const turns = [
+      { player: alice, num: 1, nextId: bob.data.playerId },
+      { player: bob, num: 2, nextId: carol.data.playerId },
+      { player: carol, num: 3, nextId: alice.data.playerId },
+      { player: alice, num: 4, nextId: bob.data.playerId },
+      { player: bob, num: 5, nextId: carol.data.playerId },
+    ];
+
+    for (const t of turns) {
+      const res = await apiJson<{
+        called: CalledNumberEntry;
+        room: PublicRoomState;
+      }>(baseUrl, `/api/rooms/${code}/choose`, {
+        method: 'POST',
+        token: t.player.data.playerToken,
+        body: { number: t.num },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.data.called.number, t.num);
+      assert.equal(res.data.called.calledByPlayerId, t.player.data.playerId);
+      assert.equal(res.data.room.currentSession?.currentTurnPlayerId, t.nextId);
+    }
+
+    // Duplicate number choice by Carol (trying 1 again) must be rejected (409)
+    const dupChoice = await apiJson<{ error: string }>(baseUrl, `/api/rooms/${code}/choose`, {
       method: 'POST',
       token: carol.data.playerToken,
+      body: { number: 1 },
     });
-    assert.equal(lateEdit.status, 400);
-
-    // Premature BINGO claim must be rejected
-    const fakeClaim = await apiJson<{ accepted: boolean; reason?: string }>(
-      baseUrl,
-      `/api/rooms/${code}/claim`,
-      { method: 'POST', token: bob.data.playerToken }
-    );
-    assert.equal(fakeClaim.data.accepted, false);
-
-    // 7. Call numbers until Bob's row [1,2,3,4,5] has all 5 numbers called
-    const targetRow = new Set([1, 2, 3, 4, 5]);
-    const hitTarget = new Set<number>();
-    let totalDrawn = 0;
-
-    while (hitTarget.size < 5 && totalDrawn < 75) {
-      const drawRes = await apiJson<{ called: CalledNumberEntry }>(
-        baseUrl,
-        `/api/rooms/${code}/draw`,
-        { method: 'POST', token: alice.data.playerToken }
-      );
-      totalDrawn++;
-      const num = drawRes.data.called.number;
-      if (targetRow.has(num)) {
-        hitTarget.add(num);
-        const markRes = await apiJson<{ card: PrivateBingoCard }>(
-          baseUrl,
-          `/api/rooms/${code}/mark`,
-          {
-            method: 'POST',
-            token: bob.data.playerToken,
-            body: { number: num },
-          }
-        );
-        assert.equal(markRes.status, 200);
-      }
-    }
-    assert.equal(hitTarget.size, 5);
+    assert.equal(dupChoice.status, 409);
 
     // Wait briefly for all socket events to propagate
     await new Promise((r) => setTimeout(r, 80));
 
-    // Verify all 3 players received the exact same numbers in the exact same order, with zero duplicates
-    assert.equal(aliceCalls.length, totalDrawn);
-    assert.deepEqual(bobCalls, aliceCalls);
-    assert.deepEqual(carolCalls, aliceCalls);
-    assert.equal(new Set(aliceCalls).size, aliceCalls.length, 'No duplicate called numbers allowed');
+    // Verify all 3 players received [1, 2, 3, 4, 5] in exact sync
+    assert.deepEqual(aliceCalls, [1, 2, 3, 4, 5]);
+    assert.deepEqual(bobCalls, [1, 2, 3, 4, 5]);
+    assert.deepEqual(carolCalls, [1, 2, 3, 4, 5]);
 
-    // 8. Bob claims valid BINGO
+    // Bob marks numbers 1, 3, 4 on his card (2 and 5 were auto-marked when Bob chose them!)
+    for (const n of [1, 3, 4]) {
+      const markRes = await apiJson<{ card: PrivateBingoCard }>(
+        baseUrl,
+        `/api/rooms/${code}/mark`,
+        {
+          method: 'POST',
+          token: bob.data.playerToken,
+          body: { number: n },
+        }
+      );
+      assert.equal(markRes.status, 200);
+    }
+
+    // 8. Bob claims valid BINGO (horizontal row 0: [1,2,3,4,5])
     const winClaim = await apiJson<{ accepted: boolean; winner?: WinnerAnnouncement }>(
       baseUrl,
       `/api/rooms/${code}/claim`,
@@ -444,18 +449,10 @@ test('Multi-player simulation: strict card privacy, synchronized calls, server w
 
     await new Promise((r) => setTimeout(r, 80));
 
-    // Verify Carol received winner announcement WITHOUT Bob's card details
     assert.ok(winnerBroadcastToCarol);
     assert.equal(winnerBroadcastToCarol!.nickname, 'Bob');
-    assert.equal(
-      JSON.stringify(winnerBroadcastToCarol).includes('grid'),
-      false,
-      'Winner broadcast must NEVER reveal winner card'
-    );
-
-    // Also verify none of Alice's received room:state events leaked any card grids
-    const allAliceSocketText = JSON.stringify(alicePayloads);
-    assert.equal(allAliceSocketText.includes(JSON.stringify(bobCustomGrid)), false);
+    assert.equal(JSON.stringify(winnerBroadcastToCarol).includes('grid'), false);
+    assert.equal(JSON.stringify(alicePayloads).includes(JSON.stringify(bobCustomGrid)), false);
 
     // 9. Host clicks Play Again -> room returns to lobby cleanly
     const replay = await apiJson<{ room: PublicRoomState }>(

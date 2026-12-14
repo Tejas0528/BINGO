@@ -11,7 +11,7 @@ import {
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 15;
 export const CLASSIC_5X5_MIN = 1;
-export const CLASSIC_5X5_MAX = 75;
+export const CLASSIC_5X5_MAX = 25;
 export const BINGO_90_MIN = 1;
 export const BINGO_90_MAX = 90;
 

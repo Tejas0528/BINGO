@@ -73,7 +73,7 @@ export function LobbyPage() {
   const [editPatterns, setEditPatterns] = useState<WinningPattern[]>(
     room?.winningPatterns ?? ['horizontal_line']
   );
-  const [editInterval, setEditInterval] = useState<number>(room?.callIntervalMs ?? 5000);
+  const [editInterval, setEditInterval] = useState<number>(room?.callIntervalMs ?? 20000);
 
   if (!room || !playerId || !playerToken || !card) return null;
 
@@ -236,7 +236,7 @@ export function LobbyPage() {
                   Private Room Code
                 </span>
                 <Badge variant="cyan">
-                  {room.gameMode === 'classic_5x5' ? 'Classic 5×5 (No Free Space)' : '90-Ball Mode'}
+                  {room.gameMode === 'classic_5x5' ? 'Classic 5×5 (1–25, No Free Space)' : '90-Ball Mode'}
                 </Badge>
                 <Badge variant="default">
                   <Users className="h-3 w-3" />
@@ -267,7 +267,7 @@ export function LobbyPage() {
                 ))}
                 <span className="text-slate-500 mx-1">•</span>
                 <span className="text-slate-400">
-                  Calls: {room.callIntervalMs === 0 ? 'Host Manual' : `Every ${room.callIntervalMs / 1000}s`}
+                  Turn Timer: {room.callIntervalMs === 0 ? 'No Limit' : `${room.callIntervalMs / 1000}s / turn`}
                 </span>
               </div>
             </div>
@@ -330,14 +330,14 @@ export function LobbyPage() {
 
                       <div>
                         <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Call Speed
+                          Turn Time Limit
                         </label>
                         <div className="grid grid-cols-2 gap-2">
                           {[
-                            { ms: 3000, label: 'Fast (3s)' },
-                            { ms: 5000, label: 'Standard (5s)' },
-                            { ms: 8000, label: 'Relaxed (8s)' },
-                            { ms: 0, label: 'Host Manual' },
+                            { ms: 15000, label: 'Fast (15s)' },
+                            { ms: 20000, label: 'Standard (20s)' },
+                            { ms: 30000, label: 'Relaxed (30s)' },
+                            { ms: 0, label: 'No Limit' },
                           ].map((o) => (
                             <button
                               key={o.ms}

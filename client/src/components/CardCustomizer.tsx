@@ -270,7 +270,7 @@ export function CardCustomizer({
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
             {gameMode === 'classic_5x5'
-              ? 'All 25 boxes require numbers (1–75). No FREE space in the center.'
+              ? 'All 25 boxes require unique numbers (1–25). No FREE space in the center.'
               : '15 unique numbers across 3×9 columns (1–90).'}
           </p>
         </div>
@@ -409,7 +409,7 @@ export function CardCustomizer({
                           disabled={isEditingDisabled || swapMode}
                           value={val ?? ''}
                           onChange={(e) => handleCellChange(r, c, e.target.value)}
-                          placeholder="1-75"
+                          placeholder="1-25"
                           aria-label={`Row ${r + 1} Column ${c + 1}`}
                           className={cn(
                             'h-full w-full bg-transparent text-center font-display text-lg sm:text-xl font-extrabold text-white placeholder:text-[10px] placeholder:text-slate-600 focus:outline-none',

@@ -84,14 +84,20 @@ export function registerSocketHandlers(io: Server, engine: BingoEngine): void {
       }
     });
 
-    socket.on('game:draw_manual', (_payload: unknown, ack?: (res: unknown) => void) => {
-      try {
-        const called = engine.manualDrawNumber(roomCode, playerToken);
-        ack?.({ ok: true, called });
-      } catch (err) {
-        ack?.({ ok: false, error: err instanceof Error ? err.message : 'Draw failed' });
+    socket.on(
+      'game:choose_number',
+      (payload: { number?: number }, ack?: (res: unknown) => void) => {
+        try {
+          const result = engine.chooseNumber(roomCode, playerToken, Number(payload?.number));
+          ack?.({ ok: true, ...result });
+        } catch (err) {
+          ack?.({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Cannot choose number',
+          });
+        }
       }
-    });
+    );
 
     socket.on('chat:send', (payload: { message?: string }, ack?: (res: unknown) => void) => {
       try {

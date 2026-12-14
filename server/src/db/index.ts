@@ -57,6 +57,20 @@ export class BingoDatabase {
     this.db = new DatabaseSync(resolvedPath);
     const schema = fs.readFileSync(SCHEMA_PATH, 'utf-8');
     this.db.exec(schema);
+    this.ensureMigrations();
+  }
+
+  private ensureMigrations(): void {
+    const addColumnIfMissing = (table: string, col: string, def: string) => {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === col)) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    };
+    addColumnIfMissing('game_sessions', 'current_turn_player_id', 'TEXT');
+    addColumnIfMissing('game_sessions', 'turn_started_at', 'TEXT');
+    addColumnIfMissing('called_numbers', 'called_by_player_id', 'TEXT');
+    addColumnIfMissing('called_numbers', 'called_by_nickname', 'TEXT');
   }
 
   close(): void {
@@ -466,7 +480,11 @@ export class BingoDatabase {
     this.db.prepare('DELETE FROM bingo_cards WHERE room_id = ?').run(roomId);
   }
 
-  createGameSession(roomId: string): PublicGameSession {
+  createGameSession(
+    roomId: string,
+    firstTurnPlayerId: string | null,
+    turnDurationMs: number
+  ): PublicGameSession {
     const prev = this.db
       .prepare('SELECT COALESCE(MAX(round_number), 0) AS max_round FROM game_sessions WHERE room_id = ?')
       .get(roomId) as { max_round: number };
@@ -474,13 +492,15 @@ export class BingoDatabase {
     const id = this.generateId();
     const roundNumber = prev.max_round + 1;
     const startedAt = this.nowIso();
+    const turnStartedAt = firstTurnPlayerId ? startedAt : null;
 
     this.db
       .prepare(
-        `INSERT INTO game_sessions (id, room_id, round_number, status, started_at)
-         VALUES (?, ?, ?, 'playing', ?)`
+        `INSERT INTO game_sessions (
+          id, room_id, round_number, status, started_at, current_turn_player_id, turn_started_at
+        ) VALUES (?, ?, ?, 'playing', ?, ?, ?)`
       )
-      .run(id, roomId, roundNumber, startedAt);
+      .run(id, roomId, roundNumber, startedAt, firstTurnPlayerId, turnStartedAt);
 
     return {
       id,
@@ -488,12 +508,25 @@ export class BingoDatabase {
       status: 'playing',
       startedAt,
       endedAt: null,
+      currentTurnPlayerId: firstTurnPlayerId,
+      turnStartedAt,
+      turnDurationMs,
       calledNumbers: [],
       winner: null,
     };
   }
 
-  getLatestSession(roomId: string): PublicGameSession | null {
+  setSessionTurn(sessionId: string, playerId: string | null): string | null {
+    const turnStartedAt = playerId ? this.nowIso() : null;
+    this.db
+      .prepare(
+        'UPDATE game_sessions SET current_turn_player_id = ?, turn_started_at = ? WHERE id = ?'
+      )
+      .run(playerId, turnStartedAt, sessionId);
+    return turnStartedAt;
+  }
+
+  getLatestSession(roomId: string, turnDurationMs = 20000): PublicGameSession | null {
     const row = this.db
       .prepare(
         `SELECT gs.*, p.nickname AS winner_nickname, p.avatar AS winner_avatar
@@ -513,6 +546,8 @@ export class BingoDatabase {
           ended_at: string | null;
           winner_id: string | null;
           winning_pattern: WinningPattern | null;
+          current_turn_player_id: string | null;
+          turn_started_at: string | null;
           winner_nickname: string | null;
           winner_avatar: string | null;
         }
@@ -540,6 +575,9 @@ export class BingoDatabase {
       status: row.status,
       startedAt: row.started_at,
       endedAt: row.ended_at,
+      currentTurnPlayerId: row.status === 'playing' ? row.current_turn_player_id : null,
+      turnStartedAt: row.status === 'playing' ? row.turn_started_at : null,
+      turnDurationMs,
       calledNumbers,
       winner,
     };
@@ -548,26 +586,58 @@ export class BingoDatabase {
   getCalledNumbers(sessionId: string): CalledNumberEntry[] {
     const rows = this.db
       .prepare(
-        'SELECT number, call_order, called_at FROM called_numbers WHERE session_id = ? ORDER BY call_order ASC'
+        `SELECT number, call_order, called_at, called_by_player_id, called_by_nickname
+         FROM called_numbers
+         WHERE session_id = ?
+         ORDER BY call_order ASC`
       )
-      .all(sessionId) as Array<{ number: number; call_order: number; called_at: string }>;
+      .all(sessionId) as Array<{
+      number: number;
+      call_order: number;
+      called_at: string;
+      called_by_player_id: string | null;
+      called_by_nickname: string | null;
+    }>;
 
     return rows.map((r) => ({
       number: r.number,
       callOrder: r.call_order,
       calledAt: r.called_at,
+      calledByPlayerId: r.called_by_player_id,
+      calledByNickname: r.called_by_nickname,
     }));
   }
 
-  recordCalledNumber(sessionId: string, number: number, callOrder: number): CalledNumberEntry {
+  recordCalledNumber(
+    sessionId: string,
+    number: number,
+    callOrder: number,
+    calledBy?: { playerId: string; nickname: string }
+  ): CalledNumberEntry {
     const id = this.generateId();
     const calledAt = this.nowIso();
     this.db
       .prepare(
-        'INSERT INTO called_numbers (id, session_id, number, call_order, called_at) VALUES (?, ?, ?, ?, ?)'
+        `INSERT INTO called_numbers (
+          id, session_id, number, call_order, called_at, called_by_player_id, called_by_nickname
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, sessionId, number, callOrder, calledAt);
-    return { number, callOrder, calledAt };
+      .run(
+        id,
+        sessionId,
+        number,
+        callOrder,
+        calledAt,
+        calledBy?.playerId ?? null,
+        calledBy?.nickname ?? null
+      );
+    return {
+      number,
+      callOrder,
+      calledAt,
+      calledByPlayerId: calledBy?.playerId ?? null,
+      calledByNickname: calledBy?.nickname ?? null,
+    };
   }
 
   recordClaim(params: {
@@ -686,7 +756,8 @@ export class BingoDatabase {
       winningPatterns: JSON.parse(room.winning_patterns_json) as WinningPattern[],
       callIntervalMs: room.call_interval_ms,
       players: this.getPublicPlayers(room.id, room.host_id),
-      currentSession: room.status === 'lobby' ? null : this.getLatestSession(room.id),
+      currentSession:
+        room.status === 'lobby' ? null : this.getLatestSession(room.id, room.call_interval_ms),
       createdAt: room.created_at,
     };
   }

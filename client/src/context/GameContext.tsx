@@ -60,6 +60,7 @@ interface GameContextValue {
   setRoom: React.Dispatch<React.SetStateAction<PublicRoomState | null>>;
   setCard: React.Dispatch<React.SetStateAction<PrivateBingoCard | null>>;
   sendChat: (text: string) => void;
+  chooseNumberViaSocket: (num: number) => Promise<void>;
   toggleMarkViaSocket: (num: number) => Promise<void>;
   claimBingo: () => Promise<{ accepted: boolean; winner?: WinnerAnnouncement; reason?: string }>;
 }
@@ -283,6 +284,42 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [room, playerToken, connected]
   );
 
+  const chooseNumberViaSocket = useCallback(
+    async (num: number) => {
+      if (!room || !playerToken) return;
+      if (socketRef.current && connected) {
+        await new Promise<void>((resolve, reject) => {
+          socketRef.current!.emit(
+            'game:choose_number',
+            { number: num },
+            (res: {
+              ok?: boolean;
+              room?: PublicRoomState;
+              card?: PrivateBingoCard | null;
+              error?: string;
+            }) => {
+              if (res?.ok) {
+                if (res.room) setRoom(res.room);
+                if (res.card) setCard(res.card);
+                soundFX.playMark(true);
+                resolve();
+              } else {
+                soundFX.playError();
+                reject(new Error(res?.error || 'Could not choose number'));
+              }
+            }
+          );
+        });
+      } else {
+        const res = await api.chooseNumber(room.code, playerToken, num);
+        setRoom(res.room);
+        if (res.card) setCard(res.card);
+        soundFX.playMark(true);
+      }
+    },
+    [room, playerToken, connected]
+  );
+
   const claimBingo = useCallback(async () => {
     if (!room || !playerToken) {
       throw new Error('Not connected to a room');
@@ -314,6 +351,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setRoom,
         setCard,
         sendChat,
+        chooseNumberViaSocket,
         toggleMarkViaSocket,
         claimBingo,
       }}

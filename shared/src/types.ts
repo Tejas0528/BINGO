@@ -57,6 +57,8 @@ export interface CalledNumberEntry {
   number: number;
   callOrder: number;
   calledAt: string;
+  calledByPlayerId?: string | null;
+  calledByNickname?: string | null;
 }
 
 export interface WinnerAnnouncement {
@@ -74,6 +76,9 @@ export interface PublicGameSession {
   status: 'playing' | 'finished';
   startedAt: string;
   endedAt: string | null;
+  currentTurnPlayerId: string | null;
+  turnStartedAt: string | null;
+  turnDurationMs: number;
   calledNumbers: CalledNumberEntry[];
   winner: WinnerAnnouncement | null;
 }
@@ -86,7 +91,7 @@ export interface PublicRoomState {
   gameMode: GameMode;
   maxPlayers: number;
   winningPatterns: WinningPattern[];
-  callIntervalMs: number;
+  callIntervalMs: number; // Turn time limit in ms (0 = unlimited, 15000, 20000, 30000)
   players: PublicPlayerInfo[];
   currentSession: PublicGameSession | null;
   createdAt: string;

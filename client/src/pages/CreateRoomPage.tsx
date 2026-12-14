@@ -30,7 +30,7 @@ export function CreateRoomPage() {
   const [patterns, setPatterns] = useState<WinningPattern[]>(() =>
     getDefaultPatternsForMode('classic_5x5')
   );
-  const [callIntervalMs, setCallIntervalMs] = useState<number>(5000);
+  const [callIntervalMs, setCallIntervalMs] = useState<number>(20000);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,7 +129,7 @@ export function CreateRoomPage() {
                     {
                       id: 'classic_5x5' as GameMode,
                       title: 'Classic 5×5 Bingo',
-                      desc: '25 numbered boxes (1–75), NO free space in center.',
+                      desc: '25 numbered boxes (1–25), NO free space in center.',
                     },
                     {
                       id: 'bingo_90' as GameMode,
@@ -184,14 +184,14 @@ export function CreateRoomPage() {
                 <div className="space-y-2.5">
                   <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                     <Timer className="h-4 w-4 text-amber-400" />
-                    Number Call Speed
+                    Turn Time Limit
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     {[
-                      { ms: 3000, label: 'Fast (3s)' },
-                      { ms: 5000, label: 'Standard (5s)' },
-                      { ms: 8000, label: 'Relaxed (8s)' },
-                      { ms: 0, label: 'Host Manual' },
+                      { ms: 15000, label: 'Fast (15s)' },
+                      { ms: 20000, label: 'Standard (20s)' },
+                      { ms: 30000, label: 'Relaxed (30s)' },
+                      { ms: 0, label: 'No Limit' },
                     ].map((opt) => (
                       <button
                         key={opt.ms}

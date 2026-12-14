@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { History, ChevronDown, ChevronUp } from 'lucide-react';
 import { type CalledNumberEntry, type GameMode, getMaxBallForMode } from '@bingo/shared';
-import { getBingoLetter, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
 export function CalledNumbersBoard({
@@ -27,11 +27,9 @@ export function CalledNumbersBoard({
               key={latest.number}
               className="animate-ball-pop flex h-20 w-20 flex-col items-center justify-center rounded-full bg-gradient-to-br from-amber-300 via-orange-500 to-rose-600 text-slate-950 shadow-xl shadow-orange-500/35 ring-4 ring-white/20"
             >
-              {gameMode === 'classic_5x5' && (
-                <span className="text-[11px] font-black uppercase tracking-widest opacity-80 leading-none">
-                  {getBingoLetter(latest.number)}
-                </span>
-              )}
+              <span className="text-[10px] font-black uppercase tracking-widest opacity-75 leading-none">
+                PICK
+              </span>
               <span className="font-display text-3xl font-black leading-none mt-0.5">
                 {latest.number}
               </span>
@@ -45,17 +43,16 @@ export function CalledNumbersBoard({
 
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-            Latest Called Number
+            Latest Chosen Number
           </div>
           <div className="font-display text-xl sm:text-2xl font-extrabold text-white mt-0.5">
-            {latest
-              ? gameMode === 'classic_5x5'
-                ? `${getBingoLetter(latest.number)}-${latest.number}`
-                : `Ball #${latest.number}`
-              : 'Draw starting soon...'}
+            {latest ? `Number ${latest.number}` : 'Waiting for first pick...'}
           </div>
           <div className="text-xs text-slate-400 mt-1">
-            {calledNumbers.length} of {maxBall} numbers announced
+            {latest?.calledByNickname
+              ? `Chosen by ${latest.calledByNickname} • `
+              : ''}
+            {calledNumbers.length} of {maxBall} chosen
           </div>
         </div>
       </div>
@@ -65,7 +62,7 @@ export function CalledNumbersBoard({
         <div className="flex items-center justify-between mb-2.5">
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
             <History className="h-3.5 w-3.5 text-violet-400" />
-            Called History ({calledNumbers.length})
+            Chosen History ({calledNumbers.length})
           </span>
           <Button
             type="button"
@@ -87,12 +84,13 @@ export function CalledNumbersBoard({
         </div>
 
         {recent.length === 0 ? (
-          <p className="text-xs text-slate-500 py-2">No numbers announced yet.</p>
+          <p className="text-xs text-slate-500 py-2">No numbers chosen yet.</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {recent.map((entry, idx) => (
               <div
                 key={entry.number}
+                title={entry.calledByNickname ? `Chosen by ${entry.calledByNickname}` : undefined}
                 className={cn(
                   'flex h-8 min-w-[2.25rem] items-center justify-center rounded-lg px-2 font-display text-xs font-bold border',
                   idx === 0
@@ -100,16 +98,19 @@ export function CalledNumbersBoard({
                     : 'bg-[#0B0F25] border-indigo-500/25 text-slate-300'
                 )}
               >
-                {gameMode === 'classic_5x5'
-                  ? `${getBingoLetter(entry.number)}-${entry.number}`
-                  : entry.number}
+                #{entry.number}
               </div>
             ))}
           </div>
         )}
 
         {showFullBoard && (
-          <div className="mt-3 pt-3 border-t border-indigo-500/20 grid grid-cols-10 sm:grid-cols-15 gap-1">
+          <div
+            className={cn(
+              'mt-3 pt-3 border-t border-indigo-500/20 grid gap-1.5',
+              gameMode === 'classic_5x5' ? 'grid-cols-5' : 'grid-cols-10 sm:grid-cols-15'
+            )}
+          >
             {Array.from({ length: maxBall }, (_, i) => i + 1).map((n) => {
               const hit = calledSet.has(n);
               const isLast = latest?.number === n;
@@ -117,7 +118,7 @@ export function CalledNumbersBoard({
                 <div
                   key={n}
                   className={cn(
-                    'flex h-6 items-center justify-center rounded text-[11px] font-bold transition-colors',
+                    'flex h-7 items-center justify-center rounded-md text-xs font-bold transition-colors',
                     isLast
                       ? 'bg-amber-400 text-slate-950'
                       : hit

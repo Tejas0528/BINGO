@@ -4,11 +4,11 @@ Real-time private multiplayer online Bingo platform built with React, TypeScript
 
 ## Core Features
 
-- **Classic 5×5 Bingo (1–75)** with **25 numbered boxes and NO FREE space** in the center, plus optional **90-Ball Mode**.
-- **Card Customization**: Auto-generate unique randomized cards, or manually enter numbers, prevent duplicates, validate ranges, and rearrange via drag-and-drop or click-to-swap.
+- **Classic 5×5 Bingo (1–25)** with **25 numbered boxes and NO FREE space** in the center, plus optional **90-Ball Mode**.
+- **Card Customization**: Auto-generate unique randomized arrangements of numbers **1–25**, or manually enter numbers, prevent duplicates, validate ranges, and rearrange via drag-and-drop or click-to-swap.
 - **Private Invite-Only Rooms (2–15 players)**: Unique 6-character room codes, no public directory, capacity auto-lock, no late joining after start.
 - **Strict Card Privacy**: Players only ever receive their own card from the server (`GET /api/rooms/:code/my-card` and private Socket.IO `card:private` channel). Not even the host or winner broadcasts ever reveal another player's grid or progress.
-- **Real-Time Sync & Server Validation**: Server-side number drawing, synchronized call history, manual/unmark daubing, and authoritative BINGO claim verification for Horizontal Line, Vertical Line, Diagonal Line, Four Corners, and Full House (plus 90-Ball 1 Line, 2 Lines, and Full House).
+- **Turn-Based Number Choosing & Real-Time Sync**: Players take turns choosing uncalled numbers manually within the host's turn timer (15s / 20s / 30s / No Limit). Choosing a number immediately broadcasts it to all players and advances the turn (and resets the timer) to the next member. Includes manual/unmark daubing and authoritative BINGO claim verification.
 
 ## Running Locally
 

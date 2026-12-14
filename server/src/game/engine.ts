@@ -103,9 +103,9 @@ export class BingoEngine {
     }
     const gameMode: GameMode = input.gameMode === 'bingo_90' ? 'bingo_90' : 'classic_5x5';
     const winningPatterns = validateWinningPatterns(gameMode, input.winningPatterns);
-    const callIntervalMs = [0, 3000, 5000, 8000].includes(Number(input.callIntervalMs))
+    const callIntervalMs = [0, 15000, 20000, 30000].includes(Number(input.callIntervalMs))
       ? Number(input.callIntervalMs)
-      : 5000;
+      : 20000;
 
     const host = this.db.createPlayer(nickname, avatar);
     const room = this.db.createRoom({
@@ -378,7 +378,7 @@ export class BingoEngine {
 
     const nextInterval =
       updates.callIntervalMs !== undefined &&
-      [0, 3000, 5000, 8000].includes(Number(updates.callIntervalMs))
+      [0, 15000, 20000, 30000].includes(Number(updates.callIntervalMs))
         ? Number(updates.callIntervalMs)
         : room.call_interval_ms;
 
@@ -500,6 +500,18 @@ export class BingoEngine {
       this.io?.to(this.roomChannel(room.id)).emit('chat:message', msg);
     }
 
+    // If the leaving player held the active turn, pass turn to the next remaining player
+    if (room.status === 'playing') {
+      const session = this.db.getLatestSession(room.id, room.call_interval_ms);
+      if (session && session.status === 'playing' && session.currentTurnPlayerId === player.id) {
+        const nextTurn = remaining.find((p) => p.isOnline) ?? remaining[0];
+        this.db.setSessionTurn(session.id, nextTurn.id);
+        if (room.call_interval_ms > 0) {
+          this.scheduleTurnTimer(room.id, room.call_interval_ms);
+        }
+      }
+    }
+
     this.emitRoomState(room.id);
   }
 
@@ -549,46 +561,105 @@ export class BingoEngine {
     }
 
     this.db.setRoomStatus(room.id, 'playing');
-    this.db.createGameSession(room.id);
+    const firstTurnPlayer = players.find((p) => p.isOnline) ?? players[0];
+    this.db.createGameSession(room.id, firstTurnPlayer.id, room.call_interval_ms);
 
     const sysMsg = this.db.addChatMessage({
       roomId: room.id,
       playerId: player.id,
       nickname: 'Arena System',
       avatar: 'royal-crown',
-      message: 'Game started! Cards are now locked. Good luck!',
+      message: `Game started! Cards are locked. ${firstTurnPlayer.nickname} chooses the first number!`,
       isSystem: true,
     });
     this.io?.to(this.roomChannel(room.id)).emit('chat:message', sysMsg);
 
     const state = this.emitRoomState(room.id)!;
 
-    // Draw first number immediately after a short 1.2s beat, then continue on interval
     if (room.call_interval_ms > 0) {
-      this.startCallerTimer(room.id, room.call_interval_ms);
+      this.scheduleTurnTimer(room.id, room.call_interval_ms);
     }
 
     return state;
   }
 
-  private startCallerTimer(roomId: string, intervalMs: number): void {
+  private getNextTurnPlayerId(
+    roomId: string,
+    hostId: string,
+    currentPlayerId: string | null
+  ): string | null {
+    const players = this.db.getPublicPlayers(roomId, hostId);
+    if (players.length === 0) return null;
+    const idx = currentPlayerId ? players.findIndex((p) => p.id === currentPlayerId) : -1;
+    for (let step = 1; step <= players.length; step++) {
+      const candidate = players[(idx + step + players.length) % players.length];
+      if (candidate.isOnline) return candidate.id;
+    }
+    return players[(idx + 1 + players.length) % players.length].id;
+  }
+
+  private scheduleTurnTimer(roomId: string, durationMs: number): void {
     this.stopCallerTimer(roomId);
-    const timer = setInterval(() => {
+    if (durationMs <= 0) return;
+    const timer = setTimeout(() => {
       try {
-        const result = this.drawNextNumberInternal(roomId);
-        if (!result) {
-          this.stopCallerTimer(roomId);
-        }
+        this.advanceTurnOnTimeout(roomId);
       } catch {
         this.stopCallerTimer(roomId);
       }
-    }, intervalMs);
+    }, durationMs);
     this.timers.set(roomId, timer);
+  }
+
+  private advanceTurnOnTimeout(roomId: string): void {
+    const room = this.db.getRoomById(roomId);
+    if (!room || room.status !== 'playing') {
+      this.stopCallerTimer(roomId);
+      return;
+    }
+    const session = this.db.getLatestSession(roomId, room.call_interval_ms);
+    if (!session || session.status !== 'playing') {
+      this.stopCallerTimer(roomId);
+      return;
+    }
+
+    const maxBall = getMaxBallForMode(room.game_mode);
+    if (session.calledNumbers.length >= maxBall) {
+      this.db.setSessionTurn(session.id, null);
+      this.stopCallerTimer(roomId);
+      this.emitRoomState(roomId);
+      return;
+    }
+
+    const players = this.db.getPublicPlayers(roomId, room.host_id);
+    const prevPlayer = players.find((p) => p.id === session.currentTurnPlayerId);
+    const nextPlayerId = this.getNextTurnPlayerId(roomId, room.host_id, session.currentTurnPlayerId);
+    const nextPlayer = players.find((p) => p.id === nextPlayerId);
+
+    this.db.setSessionTurn(session.id, nextPlayerId);
+
+    if (nextPlayer && prevPlayer && nextPlayer.id !== prevPlayer.id) {
+      const msg = this.db.addChatMessage({
+        roomId,
+        playerId: nextPlayer.id,
+        nickname: 'Arena System',
+        avatar: 'royal-crown',
+        message: `Time's up for ${prevPlayer.nickname}! Turn moved to ${nextPlayer.nickname}.`,
+        isSystem: true,
+      });
+      this.io?.to(this.roomChannel(roomId)).emit('chat:message', msg);
+    }
+
+    this.emitRoomState(roomId);
+    if (room.call_interval_ms > 0 && nextPlayerId) {
+      this.scheduleTurnTimer(roomId, room.call_interval_ms);
+    }
   }
 
   stopCallerTimer(roomId: string): void {
     const existing = this.timers.get(roomId);
     if (existing) {
+      clearTimeout(existing);
       clearInterval(existing);
       this.timers.delete(roomId);
     }
@@ -596,59 +667,85 @@ export class BingoEngine {
 
   stopAllTimers(): void {
     for (const timer of this.timers.values()) {
+      clearTimeout(timer);
       clearInterval(timer);
     }
     this.timers.clear();
   }
 
-  manualDrawNumber(code: string, playerToken: string): CalledNumberEntry | null {
+  chooseNumber(
+    code: string,
+    playerToken: string,
+    number: number
+  ): { called: CalledNumberEntry; room: PublicRoomState; card: PrivateBingoCard | null } {
     const { room, player } = this.authenticateMember(code, playerToken);
-    if (room.host_id !== player.id) {
-      throw new GameError(403, 'Only the host can draw numbers manually.');
-    }
     if (room.status !== 'playing') {
-      throw new GameError(400, 'Numbers can only be drawn while a game is playing.');
+      throw new GameError(400, 'Numbers can only be chosen while a game is playing.');
     }
-    return this.drawNextNumberInternal(room.id);
-  }
-
-  drawNextNumberInternal(roomId: string): CalledNumberEntry | null {
-    const room = this.db.getRoomById(roomId);
-    if (!room || room.status !== 'playing') {
-      this.stopCallerTimer(roomId);
-      return null;
-    }
-
-    const session = this.db.getLatestSession(roomId);
+    const session = this.db.getLatestSession(room.id, room.call_interval_ms);
     if (!session || session.status !== 'playing') {
-      this.stopCallerTimer(roomId);
-      return null;
+      throw new GameError(400, 'No active game session.');
+    }
+
+    if (session.currentTurnPlayerId !== player.id) {
+      const players = this.db.getPublicPlayers(room.id, room.host_id);
+      const currentName =
+        players.find((p) => p.id === session.currentTurnPlayerId)?.nickname ?? 'another player';
+      throw new GameError(403, `Wait for your turn! Currently ${currentName}'s turn.`);
     }
 
     const maxBall = getMaxBallForMode(room.game_mode);
-    const alreadyCalled = new Set(session.calledNumbers.map((c) => c.number));
-    const remaining: number[] = [];
-    for (let n = 1; n <= maxBall; n++) {
-      if (!alreadyCalled.has(n)) remaining.push(n);
+    if (!Number.isInteger(number) || number < 1 || number > maxBall) {
+      throw new GameError(400, `Choose a valid number between 1 and ${maxBall}.`);
     }
 
-    if (remaining.length === 0) {
-      this.stopCallerTimer(roomId);
-      this.db.finishGameSession(session.id, null, null);
-      this.db.setRoomStatus(room.id, 'finished');
-      this.emitRoomState(room.id);
-      return null;
+    if (session.calledNumbers.some((c) => c.number === number)) {
+      throw new GameError(409, `Number ${number} has already been chosen.`);
     }
 
-    const chosen = remaining[crypto.randomInt(0, remaining.length)];
     const callOrder = session.calledNumbers.length + 1;
-    const entry = this.db.recordCalledNumber(session.id, chosen, callOrder);
-    this.db.touchRoomActivity(roomId);
+    const called = this.db.recordCalledNumber(session.id, number, callOrder, {
+      playerId: player.id,
+      nickname: player.nickname,
+    });
+    this.db.touchRoomActivity(room.id);
+
+    // Automatically mark the chosen number on the chooser's own private card
+    let updatedCard = this.db.getPrivateCard(room.id, player.id);
+    if (updatedCard) {
+      const cardNums = new Set(getGridNumbers(updatedCard.grid));
+      if (cardNums.has(number) && !updatedCard.markedNumbers.includes(number)) {
+        const nextMarks = [...updatedCard.markedNumbers, number];
+        this.db.updateCardMarkedNumbers(room.id, player.id, nextMarks);
+        updatedCard = {
+          ...updatedCard,
+          markedNumbers: nextMarks,
+          updatedAt: this.db.nowIso(),
+        };
+        this.emitPrivateCard(player.id, updatedCard);
+      }
+    }
+
+    // Immediately advance to next member unless all numbers are exhausted
+    const allCalled = callOrder >= maxBall;
+    const nextTurnPlayerId = allCalled
+      ? null
+      : this.getNextTurnPlayerId(room.id, room.host_id, player.id);
+    this.db.setSessionTurn(session.id, nextTurnPlayerId);
 
     if (this.io) {
-      this.io.to(this.roomChannel(roomId)).emit('game:number_called', entry);
+      this.io.to(this.roomChannel(room.id)).emit('game:number_called', called);
     }
-    return entry;
+
+    const nextRoomState = this.emitRoomState(room.id)!;
+
+    if (!allCalled && room.call_interval_ms > 0 && nextTurnPlayerId) {
+      this.scheduleTurnTimer(room.id, room.call_interval_ms);
+    } else {
+      this.stopCallerTimer(room.id);
+    }
+
+    return { called, room: nextRoomState, card: updatedCard };
   }
 
   toggleMarkNumber(

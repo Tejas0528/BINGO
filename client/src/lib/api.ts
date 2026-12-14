@@ -135,10 +135,15 @@ export const api = {
     });
   },
 
-  manualDraw(code: string, token: string): Promise<{ called: CalledNumberEntry | null }> {
-    return request(`/api/rooms/${encodeURIComponent(code)}/draw`, {
+  chooseNumber(
+    code: string,
+    token: string,
+    number: number
+  ): Promise<{ called: CalledNumberEntry; room: PublicRoomState; card: PrivateBingoCard | null }> {
+    return request(`/api/rooms/${encodeURIComponent(code)}/choose`, {
       method: 'POST',
       token,
+      body: JSON.stringify({ number }),
     });
   },
 

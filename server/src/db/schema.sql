@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   game_mode TEXT NOT NULL CHECK (game_mode IN ('classic_5x5', 'bingo_90')),
   max_players INTEGER NOT NULL CHECK (max_players >= 2 AND max_players <= 15),
   winning_patterns_json TEXT NOT NULL,
-  call_interval_ms INTEGER NOT NULL DEFAULT 5000,
+  call_interval_ms INTEGER NOT NULL DEFAULT 20000,
   last_activity_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS game_sessions (
   ended_at TEXT,
   winner_id TEXT,
   winning_pattern TEXT,
+  current_turn_player_id TEXT,
+  turn_started_at TEXT,
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
   FOREIGN KEY (winner_id) REFERENCES players(id) ON DELETE SET NULL
 );
@@ -67,6 +69,8 @@ CREATE TABLE IF NOT EXISTS called_numbers (
   number INTEGER NOT NULL,
   call_order INTEGER NOT NULL,
   called_at TEXT NOT NULL,
+  called_by_player_id TEXT,
+  called_by_nickname TEXT,
   UNIQUE (session_id, number),
   UNIQUE (session_id, call_order),
   FOREIGN KEY (session_id) REFERENCES game_sessions(id) ON DELETE CASCADE

@@ -130,11 +130,12 @@ export function createRoomsRouter(engine: BingoEngine): Router {
     }
   });
 
-  router.post('/:code/draw', (req: Request, res: Response, next: NextFunction) => {
+  router.post('/:code/choose', (req: Request, res: Response, next: NextFunction) => {
     try {
       const token = getToken(req);
-      const called = engine.manualDrawNumber(String(req.params.code), token);
-      res.json({ called });
+      const num = Number(req.body?.number);
+      const result = engine.chooseNumber(String(req.params.code), token, num);
+      res.json(result);
     } catch (err) {
       next(err);
     }

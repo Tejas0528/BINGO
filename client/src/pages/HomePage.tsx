@@ -40,9 +40,10 @@ export function HomePage() {
             </h1>
 
             <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
-              Create a private room in seconds, customize all 25 squares of your personal card with{' '}
-              <span className="text-white font-semibold">zero free spaces</span>, and compete in
-              real time—with{' '}
+              Create a private room in seconds, arrange numbers{' '}
+              <span className="text-white font-semibold">1 to 25</span> across your personal 5×5
+              card with <span className="text-white font-semibold">no free space</span>, and take
+              turns calling numbers live—with{' '}
               <span className="text-emerald-300 font-semibold">complete card privacy</span>{' '}
               between every player.
             </p>
@@ -107,11 +108,11 @@ export function HomePage() {
               </div>
               <div className="grid grid-cols-5 gap-2">
                 {[
-                  12, 24, 38, 51, 67,
-                  4, 19, 44, 59, 72,
-                  9, 28, 33, 48, 63,
-                  15, 22, 41, 55, 70,
-                  2, 30, 36, 46, 75,
+                  12, 4, 19, 8, 25,
+                  3, 17, 22, 1, 14,
+                  9, 24, 13, 6, 20,
+                  15, 2, 11, 21, 7,
+                  18, 10, 5, 16, 23,
                 ].map((num, i) => {
                   const marked = [0, 6, 12, 18, 24, 2, 10].includes(i);
                   return (
@@ -130,7 +131,7 @@ export function HomePage() {
               </div>
               <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
                 <span>Pattern: Diagonal Line</span>
-                <span className="text-amber-300 font-semibold">Latest Ball: O-75</span>
+                <span className="text-amber-300 font-semibold">Latest Pick: #23</span>
               </div>
             </div>
           </div>
@@ -159,15 +160,15 @@ export function HomePage() {
               {
                 icon: Grid3X3,
                 step: '02',
-                title: 'Customize All 25 Boxes',
-                desc: 'Auto-generate a unique card or manually pick and rearrange all 25 numbers (1–75) with no FREE center.',
+                title: 'Customize Numbers 1–25',
+                desc: 'Auto-generate a unique card or manually enter and rearrange all 25 numbers (1–25) with no FREE center.',
                 color: 'text-cyan-400',
               },
               {
                 icon: Zap,
                 step: '03',
-                title: 'Mark Numbers Live',
-                desc: 'The server announces numbers to everyone in sync. Click called numbers on your private grid to daub.',
+                title: 'Take Turns Choosing',
+                desc: 'Members take turns picking numbers manually! As soon as a player chooses, it updates for all and moves to the next member.',
                 color: 'text-amber-400',
               },
               {
